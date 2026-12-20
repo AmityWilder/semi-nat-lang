@@ -275,7 +275,9 @@ pub const trait ExactSizeShrIterable: [const] ShrIterable {
     }
 }
 
-pub trait NeStartBit {
+pub trait StartBit {
+    const BE_START_BIT: Self;
+    const LE_START_BIT: Self;
     const NE_START_BIT: Self;
 }
 
@@ -307,12 +309,12 @@ macro_rules! integer_shl_iterable {
             }
         }
 
-        impl NeStartBit for $T {
-            // TODO: one of these should be `1`, the other should be `!(!0 >> 1)`, but idk which
+        impl StartBit for $T {
+            const LE_START_BIT: Self = 1;
+            const BE_START_BIT: Self = !(!0 >> 1);
             const NE_START_BIT: Self = cfg_select!{
-                target_endian = "big" => !(!0 >> 1),
-                target_endian = "little" => 1,
-                _ => panic!("unknown endian"),
+                target_endian = "big" => Self::BE_START_BIT,
+                target_endian = "little" => Self::LE_START_BIT,
             };
         }
 
@@ -341,28 +343,75 @@ macro_rules! integer_shl_iterable {
 }
 integer_shl_iterable!(u8, u16, u32, u64, u128, usize);
 
-#[test]
-fn endian_test() {
-    const TARGET_ENDIAN: &str = cfg_select! {
-        target_endian = "big" => "big",
-        target_endian = "little" => "little",
-    };
-    let bytewise = (0..std::mem::size_of::<u16>())
-        .flat_map(|i| std::iter::repeat(i).zip(NeShiftIter::new(u8::NE_START_BIT)));
-    let vectorized = NeShiftIter::<u16>::new(u16::NE_START_BIT);
-    assert_eq!(
-        vectorized.len(),
-        u16::BITS as usize,
-        "should be the first bit, not the last"
-    );
-    for ((i, b), v) in bytewise.zip(vectorized) {
-        let mut buf = [0; _];
-        buf[i] = b;
-        let x = u16::from_ne_bytes(buf);
+#[cfg(test)]
+mod endian_tests {
+    use super::*;
+
+    #[test]
+    fn test_native() {
+        const TARGET_ENDIAN: &str = cfg_select! {
+            target_endian = "big" => "big",
+            target_endian = "little" => "little",
+        };
+        let bytewise = (0..std::mem::size_of::<u16>())
+            .flat_map(|i| std::iter::repeat(i).zip(NeShiftIter::new(u8::NE_START_BIT)));
+        let vectorized = NeShiftIter::<u16>::new(u16::NE_START_BIT);
         assert_eq!(
-            x, v,
-            "incorrect {TARGET_ENDIAN} endian implementation\n   bytewise: {x:0>16b}\n vectorized: {v:0>16b}"
+            vectorized.len(),
+            u16::BITS as usize,
+            "should be the first bit, not the last"
         );
+        for ((i, b), v) in bytewise.zip(vectorized) {
+            let mut buf = [0; _];
+            buf[i] = b;
+            let x = u16::from_ne_bytes(buf);
+            assert_eq!(
+                x, v,
+                "incorrect {TARGET_ENDIAN} endian implementation\n   bytewise: {x:0>16b}\n vectorized: {v:0>16b}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_little() {
+        let bytewise = (0..std::mem::size_of::<u16>())
+            .flat_map(|i| std::iter::repeat(i).zip(LeShiftIter::new(u8::LE_START_BIT)));
+        let vectorized = LeShiftIter::<u16>::new(u16::LE_START_BIT);
+        assert_eq!(
+            vectorized.len(),
+            u16::BITS as usize,
+            "should be the first bit, not the last"
+        );
+        for ((i, b), v) in bytewise.zip(vectorized) {
+            let mut buf = [0; _];
+            buf[i] = b;
+            let x = u16::from_le_bytes(buf);
+            assert_eq!(
+                x, v,
+                "incorrect little endian implementation\n   bytewise: {x:0>16b}\n vectorized: {v:0>16b}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_big() {
+        let bytewise = (0..std::mem::size_of::<u16>())
+            .flat_map(|i| std::iter::repeat(i).zip(BeShiftIter::new(u8::BE_START_BIT)));
+        let vectorized = BeShiftIter::<u16>::new(u16::BE_START_BIT);
+        assert_eq!(
+            vectorized.len(),
+            u16::BITS as usize,
+            "should be the first bit, not the last"
+        );
+        for ((i, b), v) in bytewise.zip(vectorized) {
+            let mut buf = [0; _];
+            buf[i] = b;
+            let x = u16::from_be_bytes(buf);
+            assert_eq!(
+                x, v,
+                "incorrect big endian implementation\n   bytewise: {x:0>16b}\n vectorized: {v:0>16b}"
+            );
+        }
     }
 }
 
@@ -440,9 +489,15 @@ impl<T: ExactSizeShrIterable> ExactSizeIterator for ShrIter<T> {
     }
 }
 
+/// Little endian shift iter
+pub type LeShiftIter<T> = ShlIter<T>;
+
+/// Big endian shift iter
+pub type BeShiftIter<T> = ShrIter<T>;
+
 pub type NeShiftIter<T> = cfg_select! {
-    target_endian = "little" => { ShlIter<T> }
-    target_endian = "big" => { ShrIter<T> }
+    target_endian = "little" => { LeShiftIter<T> }
+    target_endian = "big" => { BeShiftIter<T> }
 };
 
 /// Matches a keyword character-by-character without storing any of them.
