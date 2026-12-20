@@ -20,6 +20,7 @@
     const_array,
     const_closures,
     const_iter,
+    const_range,
 )]
 
 use crate::{lex::tokenize, parse::parse};

@@ -455,8 +455,22 @@ pub type NeShiftIter<T> = cfg_select! {
 struct KeywordMatcher {
     /// 0 = the keyword MAY match
     /// 1 = the keyword has been discovered to be NOT matching
-    flags: [u8; Self::KEYWORDS.len().div_ceil(std::mem::size_of::<u8>())],
+    flags: [u8; Self::KEYWORDS.len().div_ceil(u8::BITS as usize)],
 }
+
+const _: () = {
+    const MIN_BYTES_NEEDED: usize = {
+        assert!(
+            KeywordMatcher::KEYWORDS.len() == 17,
+            "need to recalculate this constant"
+        );
+        3
+    };
+    assert!(
+        (MIN_BYTES_NEEDED..=MIN_BYTES_NEEDED.next_power_of_two())
+            .contains(&std::mem::size_of::<KeywordMatcher>())
+    );
+};
 
 impl std::fmt::Debug for KeywordMatcher {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
