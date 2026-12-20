@@ -1,9 +1,9 @@
-use crate::math::{CheckedAdd, CheckedSub, TypeBounds};
+use crate::math::{Arithmetic, TypeBounds};
 use std::{
     cmp::Ordering,
     iter::Step,
     marker::{ConstParamTy_, Destruct},
-    ops::Bound,
+    ops::{Bound, Sub},
 };
 
 #[derive(Debug, Copy, Hash)]
@@ -14,6 +14,38 @@ pub struct Span<T> {
 }
 
 impl<T: ConstParamTy_> ConstParamTy_ for Span<T> {}
+
+const impl<T> PartialOrd for Span<T>
+where
+    T: Copy + [const] PartialOrd + [const] Sub<Output: [const] Destruct + [const] PartialOrd<T>>,
+{
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        if self == other {
+            return Some(Ordering::Equal);
+        }
+        let ord = self.start.partial_cmp(&other.start)?;
+        let (a, b) = match ord {
+            // already confirmed they're not equal, so this is certain to only be an overlap
+            Ordering::Equal => return None,
+            Ordering::Less => (self, other),
+            Ordering::Greater => (other, self),
+        };
+        // because we know `a.start < b.start`, `b.start - a.start` gives us their distance.
+        // if the distance from `a.start` to `b.start` is less than `a.len`, then `b.start`
+        // is within `a`, so they are overlapping. we don't have to check if `a` starts
+        // after `b` ends, because we already know `a` starts BEFORE `b`. we don't need
+        // separate cases to distinguish between only overlapping the start vs overlapping
+        // the end, because `a` contains `b.start` in both cases and either way it's an overlap.
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "b - a should not underflow if a < b"
+        )]
+        if b.start - a.start > a.len {
+            return None;
+        }
+        Some(ord)
+    }
+}
 
 impl<T: TypeBounds + ConstParamTy_> Span<T> {
     /// Suppose `usize::MAX` is 1. Then, `len` can be at most 1.
@@ -53,7 +85,7 @@ impl<T: TypeBounds + ConstParamTy_> Span<T> {
     /// Returns [`None`] if `start + len` would overflow
     pub const fn new(start: T, len: T) -> Option<Self>
     where
-        T: Copy + [const] CheckedAdd<Output: [const] Destruct>,
+        T: Copy + [const] Arithmetic,
     {
         if start.checked_add(len).is_some() {
             Some(Self { start, len })
@@ -71,7 +103,7 @@ impl<T: TypeBounds + ConstParamTy_> Span<T> {
     /// Returns [`None`] if `start > end`
     pub const fn from_bound(start: T, end: Bound<T>) -> Option<Self>
     where
-        T: Copy + [const] Ord + [const] CheckedSub<Output = T> + [const] Step,
+        T: Copy + [const] Ord + [const] Arithmetic,
     {
         let last = match end {
             Bound::Excluded(end) => match start.cmp(&end) {
@@ -103,7 +135,7 @@ impl<T: TypeBounds + ConstParamTy_> Span<T> {
     }
 
     #[inline]
-    pub const fn first(&self) -> &T {
+    pub const fn start(&self) -> &T {
         &self.start
     }
 
@@ -111,7 +143,7 @@ impl<T: TypeBounds + ConstParamTy_> Span<T> {
     #[inline]
     pub const fn last(self) -> Option<T>
     where
-        T: Copy + [const] PartialEq + [const] CheckedAdd<Output = T> + [const] Step,
+        T: Copy + [const] PartialEq + [const] Arithmetic,
     {
         if self == Self::FULL {
             Some(T::MAX)
@@ -142,10 +174,49 @@ impl<T: TypeBounds + ConstParamTy_> Span<T> {
     #[inline]
     pub const fn into_bounds(self) -> (Bound<T>, Bound<T>)
     where
-        T: Copy + [const] Destruct + [const] Step + [const] CheckedAdd<Output = T>,
+        T: Copy + [const] Destruct + [const] Step + [const] Arithmetic,
     {
         let start = self.start;
         let end = self.last().map_or(Bound::Excluded(start), Bound::Included);
         (Bound::Included(start), end)
+    }
+}
+
+impl Span<usize> {
+    #[inline]
+    pub const fn try_into_fixed<const LEN: usize>(self) -> Option<FixedUsizeSpan<LEN>> {
+        if self.len == LEN {
+            Some(self.into_fixed())
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    pub const fn into_fixed<const LEN: usize>(self) -> FixedUsizeSpan<LEN> {
+        debug_assert!(self.len == LEN, "len mismatch");
+        FixedUsizeSpan { start: self.start }
+    }
+}
+
+#[derive(Debug, Copy, Hash)]
+#[derive_const(Clone, PartialEq, Eq, Default)]
+pub struct FixedUsizeSpan<const LEN: usize> {
+    start: usize,
+}
+
+impl<const LEN: usize> ConstParamTy_ for FixedUsizeSpan<LEN> {}
+
+impl<const LEN: usize> TryFrom<Span<usize>> for FixedUsizeSpan<LEN> {
+    type Error = ();
+
+    fn try_from(value: Span<usize>) -> Result<Self, Self::Error> {
+        value.try_into_fixed().ok_or(())
+    }
+}
+
+impl<const LEN: usize> From<FixedUsizeSpan<LEN>> for Span<usize> {
+    fn from(FixedUsizeSpan { start }: FixedUsizeSpan<LEN>) -> Self {
+        Self { start, len: LEN }
     }
 }
