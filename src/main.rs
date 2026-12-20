@@ -37,6 +37,10 @@ fn main() {
     std::io::stdin()
         .read_line(&mut input)
         .expect("failed to read");
+    #[cfg(all(debug_assertions, true))]
+    for token in tokenize(input.chars()) {
+        println!("{:?}: {token:?}", &input[token.span.into_bounds()]);
+    }
     match parse(tokenize(input.chars())).document() {
         Ok(doc) => println!("I understood: {doc:#?}"),
         Err(e) => panic!("invalid grammar: {e:?}"),
