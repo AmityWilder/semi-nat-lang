@@ -1,4 +1,4 @@
-use crate::span::Span;
+use crate::{math::bits_needed, span::Span};
 use std::{
     ascii::Char as AsciiChar,
     marker::{ConstParamTy_, Destruct},
@@ -453,9 +453,9 @@ pub type NeShiftIter<T> = cfg_select! {
 /// is that keyword.
 #[derive(Clone, PartialEq, Eq, Hash, Default)]
 struct KeywordMatcher {
-    /// 1 = the keyword MAY match
+    /// 0 = the keyword MAY match
     /// 1 = the keyword has been discovered to be NOT matching
-    flags: [u8; Self::KEYWORDS.len().ilog2() as usize + 1],
+    flags: [u8; bits_needed(Self::KEYWORDS.len()) as usize],
 }
 
 impl std::fmt::Debug for KeywordMatcher {

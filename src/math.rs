@@ -8,7 +8,8 @@ pub const trait ILog2 {
     fn checked_ilog2(self) -> Option<u32>;
 }
 
-const fn bits_needed<T: [const] ILog2>(n: T) -> u32 {
+#[inline]
+pub const fn bits_needed<T: [const] ILog2>(n: T) -> u32 {
     n.ilog2() + 1
 }
 
