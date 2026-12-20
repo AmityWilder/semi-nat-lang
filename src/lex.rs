@@ -743,4 +743,31 @@ mod tests {
         let token = lexer.next().expect("should have at least 1 token");
         assert_eq!(token.kind, TokenKind::Identifier);
     }
+
+    #[test]
+    fn test_all_keywords() {
+        for (s, kw) in [
+            ("and", Keyword::And),
+            ("as", Keyword::As),
+            ("but", Keyword::But),
+            ("for", Keyword::For),
+            ("however", Keyword::However),
+            ("if", Keyword::If),
+            ("indeed", Keyword::Indeed),
+            ("moreover", Keyword::Moreover),
+            ("nor", Keyword::Nor),
+            ("or", Keyword::Or),
+            ("so", Keyword::So),
+            ("therefore", Keyword::Therefore),
+            ("unless", Keyword::Unless),
+            ("until", Keyword::Until),
+            ("when", Keyword::When),
+            ("where", Keyword::Where),
+            ("yet", Keyword::Yet),
+        ] {
+            let mut lexer = tokenize(s.chars());
+            let token = lexer.next().expect("should have at least 1 token");
+            assert_eq!(token.kind, TokenKind::Keyword(kw));
+        }
+    }
 }
