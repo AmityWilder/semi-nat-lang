@@ -495,6 +495,7 @@ pub type LeShiftIter<T> = ShlIter<T>;
 /// Big endian shift iter
 pub type BeShiftIter<T> = ShrIter<T>;
 
+/// Native endian shift iter
 pub type NeShiftIter<T> = cfg_select! {
     target_endian = "little" => { LeShiftIter<T> }
     target_endian = "big" => { BeShiftIter<T> }
